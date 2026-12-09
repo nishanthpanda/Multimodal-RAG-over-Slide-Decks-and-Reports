@@ -14,3 +14,4 @@ chromadb==1.5.9
 pymupdf==2.1
 SQLAlchemy==2.0.59
 PyJWT==2.15.1
+httpx==0.28.1

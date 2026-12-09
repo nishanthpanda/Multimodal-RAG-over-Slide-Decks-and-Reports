@@ -23,7 +23,9 @@ services:
     pids_limit: 256
   api:
     build: ./backend
-    env_file: ./backend/.env
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment: &appenv
       DATA_DIR: /app/data
       AUTH_TOKENS_FILE: /app/data/auth-tokens.json
@@ -46,7 +48,9 @@ services:
     networks: [default, private]
   worker:
     build: ./backend
-    env_file: ./backend/.env
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment: *appenv
     command: [python, -m, app.worker]
     volumes: [documents:/app/data, model-cache:/home/appuser/.cache]

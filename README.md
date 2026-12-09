@@ -23,25 +23,34 @@ Provider-specific Chroma collections prevent incompatible vector dimensions from
 
 ## Run locally
 
-1. Copy `backend/.env.example` to `backend/.env` and add a Google AI Studio API key.
-2. In one terminal:
+Follow [PRODUCTION.md](PRODUCTION.md) for full staging and Docker Compose details. For local development:
+
+1. Copy `backend/.env.example` to `backend/.env`, choose `AI_PROVIDER` (`gemini` or `groq`), and set the matching API key.
+2. Create a local staging access token from `backend`:
    ```powershell
    cd backend
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
+   pip install -r requirements.txt -c constraints.txt
+   python -m app.create_token alice
+   ```
+3. Start the API server (Terminal 1, `backend`):
+   ```powershell
    uvicorn app.main:app --reload --port 8000
    ```
-3. In another terminal:
+4. Start the ingestion worker (Terminal 2, `backend`):
    ```powershell
-   cd frontend
-   npm install
+   python -m app.worker
+   ```
+5. Start the frontend (Terminal 3, `frontend`):
+   ```powershell
+   npm ci
    npm run dev
    ```
-4. Open the Vite URL, normally `http://localhost:5173`.
+6. Open the Vite URL, normally `http://localhost:5173`, and paste your staging token.
 
 ## Notes
 
 - High-resolution Unstructured parsing requires system dependencies such as Poppler and Tesseract; follow Unstructured's Windows installation guidance before processing scanned or complex PDFs.
-- This starter processes uploads synchronously. Replace that endpoint with a job queue (Celery, RQ, or a cloud queue) before accepting large documents in production.
-- Keep uploaded PDFs and the Chroma directory in private storage. Add authentication and authorization before deployment.
+- Uploads are queued (`202 Accepted`) and processed asynchronously by `python -m app.worker`; without the worker running, documents remain in `queued` status.
+- Keep uploaded PDFs, `backend/.env`, `auth-tokens.json`, and the Chroma directory in private storage.
