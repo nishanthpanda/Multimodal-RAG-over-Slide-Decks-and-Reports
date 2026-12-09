@@ -1,0 +1,74 @@
+name: multimodal-rag-staging
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_DB: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your shell or root .env}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U rag -d rag"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [private]
+  chroma:
+    image: chromadb/chroma:1.5.9
+    volumes: [vectors:/data]
+    restart: unless-stopped
+    networks: [private]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    pids_limit: 256
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment: &appenv
+      DATA_DIR: /app/data
+      AUTH_TOKENS_FILE: /app/data/auth-tokens.json
+      DATABASE_URL: postgresql+psycopg://rag:${POSTGRES_PASSWORD}@db:5432/rag
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
+      CORS_ORIGINS: http://localhost:8080
+    volumes: [documents:/app/data]
+    depends_on:
+      db: {condition: service_healthy}
+      chroma: {condition: service_started}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      retries: 5
+    mem_limit: 2g
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [default, private]
+  worker:
+    build: ./backend
+    env_file: ./backend/.env
+    environment: *appenv
+    command: [python, -m, app.worker]
+    volumes: [documents:/app/data, model-cache:/home/appuser/.cache]
+    depends_on:
+      api: {condition: service_healthy}
+    mem_limit: 6g
+    cpus: 2
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [default, private]
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  postgres:
+  vectors:
+  documents:
+  model-cache:
+networks:
+  private:
+    internal: true
