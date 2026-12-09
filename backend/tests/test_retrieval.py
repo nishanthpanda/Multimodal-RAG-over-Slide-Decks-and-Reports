@@ -80,5 +80,29 @@ class RetrievalTests(unittest.TestCase):
             self.assertEqual(len(result["sources"][0]["excerpt"]), 700)
             self.assertNotIn("image_path", result["sources"][0])
 
+    def test_sql_vector_store_similarity_and_owner_isolation(self):
+        from sqlalchemy import create_engine
+        from app.services.vector_store import SQLVectorStore
+
+        class AxisEmbedding:
+            def embed_documents(self, texts):
+                return [[1.0, 0.0] if "revenue" in t.lower() else [0.0, 1.0] for t in texts]
+            def embed_query(self, text):
+                return [1.0, 0.0] if "revenue" in text.lower() else [0.0, 1.0]
+
+        eng = create_engine("sqlite:///:memory:")
+        store = SQLVectorStore("test-col", AxisEmbedding(), db_engine=eng)
+        docs = [
+            Document(page_content="Appendix notes", metadata={"owner": "alice", "document_id": "doc1", "source_id": "s1", "page_number": 1, "modality": "text", "figure_label": ""}),
+            Document(page_content="Revenue rose 20%", metadata={"owner": "alice", "document_id": "doc1", "source_id": "s2", "page_number": 2, "modality": "text", "figure_label": ""}),
+            Document(page_content="Bob secret revenue", metadata={"owner": "bob", "document_id": "doc1", "source_id": "s3", "page_number": 1, "modality": "text", "figure_label": ""}),
+        ]
+        store.add_documents(docs, ids=["a1", "a2", "b1"])
+        hits = store.similarity_search("What was revenue?", k=2, filter={"$and": [{"document_id": "doc1"}, {"owner": "alice"}]})
+        self.assertEqual([h.metadata["source_id"] for h in hits], ["s2", "s1"])
+        fetched = store.get(where={"$and": [{"document_id": "doc1"}, {"owner": "alice"}]})
+        self.assertEqual(len(fetched["documents"]), 2)
+        eng.dispose()
+
 if __name__ == "__main__":
     unittest.main()

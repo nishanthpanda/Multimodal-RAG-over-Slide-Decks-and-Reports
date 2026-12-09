@@ -90,4 +90,4 @@ Agent reports add model-call count, tool execution success, expected-tool covera
 
 Run `..\.venv\Scripts\python.exe -m unittest discover -s tests -v` from `backend`, and `npm run build` from `frontend`. Tests use controlled model outputs and no real keys or paid requests. They validate routing, authorization, schemas, arithmetic, fail-closed verification, budgets, human-review persistence and comparison metrics; they do not establish real-world answer quality or prompt-injection immunity.
 
-See [VERIFICATION.md](VERIFICATION.md) for executed checks and release blockers, and [AI_DEVELOPMENT.md](AI_DEVELOPMENT.md) for the coding-agent development record. The existing Chroma dependency security gate and untested Docker deployment still prevent a production-readiness claim.
+See [VERIFICATION.md](VERIFICATION.md) for executed checks and remaining release limits, and [AI_DEVELOPMENT.md](AI_DEVELOPMENT.md) for the coding-agent development record. Untested Docker deployment and live provider/human benchmarks still prevent a production-readiness claim.

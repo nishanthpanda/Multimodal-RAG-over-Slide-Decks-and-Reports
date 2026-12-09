@@ -6,11 +6,11 @@ import re
 import time
 from functools import lru_cache
 
-from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, SystemMessage
 from app.config import get_settings
 from app.services.providers import build_chat_model, build_embeddings, image_part
+from app.services.vector_store import SQLVectorStore
 from app.telemetry import invoke, response_text
 
 ABSTAIN = "I could not find sufficient evidence in this document to answer that question."
@@ -32,12 +32,10 @@ def explicit_reference(question):
 class RAGService:
     def __init__(self, settings):
         self.settings = settings
-        kwargs = {"persist_directory": str(settings.chroma_dir)}
-        if settings.chroma_host:
-            import chromadb
-            kwargs = {"client": chromadb.HttpClient(host=settings.chroma_host, port=settings.chroma_port)}
-        self.store = Chroma(collection_name=f"evidence_{settings.index_version}",
-            embedding_function=build_embeddings(settings), **kwargs)
+        self.store = SQLVectorStore(
+            collection_name=f"evidence_{settings.index_version}",
+            embedding_function=build_embeddings(settings),
+        )
         self.chat = build_chat_model(settings)
 
     def index(self, records):

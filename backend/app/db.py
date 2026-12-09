@@ -1,9 +1,9 @@
-"""Persistent ownership, jobs and atomic quotas; SQLite locally, PostgreSQL in Compose."""
+"""Persistent ownership, jobs, vector chunks and atomic quotas; SQLite locally, PostgreSQL in Compose."""
 import time
 from contextlib import contextmanager
 from functools import lru_cache
 
-from sqlalchemy import create_engine, MetaData, Table, Column, String, Integer, Float, Text, select, update, and_
+from sqlalchemy import create_engine, MetaData, Table, Column, String, Integer, Float, Text, LargeBinary, Index, select, update, and_
 from sqlalchemy.exc import IntegrityError
 from app.config import get_settings
 
@@ -28,6 +28,20 @@ agent_reviews = Table("agent_reviews", metadata,
     Column("id", String(36), primary_key=True), Column("run_id", String(36), unique=True, nullable=False),
     Column("owner", String(64), nullable=False), Column("created", Float),
     Column("decision", String(24)), Column("note", Text), Column("corrected_answer", Text))
+evidence_chunks = Table("evidence_chunks", metadata,
+    Column("id", String(128), primary_key=True),
+    Column("collection", String(80), nullable=False, index=True),
+    Column("document_id", String(36), nullable=False),
+    Column("owner", String(64), nullable=False),
+    Column("source_id", String(64), nullable=False),
+    Column("page_number", Integer, nullable=False, default=0),
+    Column("modality", String(24), nullable=False, default="text"),
+    Column("figure_label", String(64), nullable=False, default=""),
+    Column("image_path", Text, nullable=False, default=""),
+    Column("element_index", Integer, nullable=False, default=0),
+    Column("text", Text, nullable=False),
+    Column("embedding", LargeBinary, nullable=False),
+    Index("ix_evidence_scope", "collection", "owner", "document_id"))
 
 @lru_cache
 def engine():

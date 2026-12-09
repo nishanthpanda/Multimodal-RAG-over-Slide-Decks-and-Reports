@@ -24,8 +24,6 @@ class Settings(BaseSettings):
     oidc_audience: str = ""
     oidc_jwks_url: str = ""
     database_url: str = ""
-    chroma_host: str = ""
-    chroma_port: int = 8000
     max_upload_mb: int = 20
     max_pdf_pages: int = 100
     uploads_per_day: int = 10
@@ -48,7 +46,7 @@ class Settings(BaseSettings):
 
     @property
     def index_version(self) -> str:
-        embedding = self.gemini_embedding_model if self.ai_provider == "gemini" else "chroma-onnx-minilm-v1"
+        embedding = self.gemini_embedding_model if self.ai_provider == "gemini" else "local-onnx-minilm-v2"
         return "v2_" + sha256(embedding.encode()).hexdigest()[:12]
 
     @property
@@ -63,14 +61,10 @@ class Settings(BaseSettings):
     def extraction_dir(self) -> Path:
         return self.data_dir / "extracted"
 
-    @property
-    def chroma_dir(self) -> Path:
-        return self.data_dir / "chroma"
-
 
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()
-    for directory in (settings.upload_dir, settings.extraction_dir, settings.chroma_dir):
+    for directory in (settings.upload_dir, settings.extraction_dir):
         directory.mkdir(parents=True, exist_ok=True)
     return settings

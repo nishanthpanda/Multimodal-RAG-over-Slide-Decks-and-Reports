@@ -1,16 +1,16 @@
 # Staging and release runbook
 
-This is a staging candidate, not an assertion of production certification. Existing provider keys in `backend/.env` are preserved. Old indexes are not deleted; uploads must be repeated into the new owner-scoped, embedding-versioned collections. No existing document is assigned to a user automatically.
+This is a staging candidate, not an assertion of production certification. Existing provider keys in `backend/.env` are preserved. Old indexes are not deleted; uploads must be repeated into the new owner-scoped, embedding-versioned collections in the SQL vector store (`evidence_chunks`). No existing document is assigned to a user automatically.
 
-**Current release blocker:** the installed ChromaDB version has four reported security advisories with no fixed version listed by the audit. See [VERIFICATION.md](VERIFICATION.md). Keep staging local/private; do not publish it. The CI security gate intentionally does not suppress these findings.
+**Previous ChromaDB dependency blocker resolved:** `chromadb` and `langchain-chroma` have been replaced with `SQLVectorStore` (SQLAlchemy `evidence_chunks` + NumPy cosine similarity) and `LocalMiniLMEmbeddings` (ONNX `all-MiniLM-L6-v2`). Keep staging local/private; complete the remaining deployment checks below before any public release.
 
 ## Run locally (three terminals)
 
-From the project root, install the two newly required small packages and create a private staging token:
+From the project root, install dependencies and create a private staging token:
 
 ```powershell
 cd backend
-..\.venv\Scripts\python.exe -m pip install "SQLAlchemy>=2.0,<2.1" "PyJWT[crypto]>=2.10,<3"
+..\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt
 ..\.venv\Scripts\python.exe -m app.create_token alice
 ```
 
@@ -35,7 +35,7 @@ npm ci
 npm run dev
 ```
 
-The worker must run or uploads remain queued. `GET /documents` lets a user resume progress after refreshing the browser. Local mode uses SQLite and persistent Chroma. Do not run local mode and Compose against the same database directory.
+The worker must run or uploads remain queued. `GET /documents` lets a user resume progress after refreshing the browser. Local mode uses SQLite (`data/state.sqlite3`) for both metadata and `evidence_chunks` vectors. Do not run local mode and Compose against the same database directory.
 
 ## Docker Compose staging
 
@@ -50,7 +50,7 @@ docker compose exec api python -m app.create_token alice
 docker compose logs -f api worker
 ```
 
-Open http://localhost:8080. The API, PostgreSQL and Chroma ports are private to the Compose network. Only the web service binds to the host loopback interface. These are separate staging volumes; local documents and tokens are not copied in automatically.
+Open http://localhost:8080. The API and PostgreSQL ports are private to the Compose network. Only the web service binds to the host loopback interface. These are separate staging volumes; local documents and tokens are not copied in automatically.
 
 Worker OCR/layout models and local embeddings may download on first use. The worker has a 6 GB memory limit, two CPU allowance and a per-document timeout; tune from measured workloads. The API has a 2 GB limit. Model readiness is not guaranteed by `/health` or `/ready`: `/ready` checks the database and authentication configuration only. Run a known small PDF through the entire pipeline before opening staging to reviewers.
 
@@ -110,8 +110,8 @@ Suggested initial gates (policy proposals, not measured achievements): zero cros
 
 ## Backup, restore and rollback rehearsal
 
-1. Stop web/API/workers and Chroma before a consistent backup. Leave PostgreSQL running long enough to use `pg_dump -U rag -d rag -Fc -f /tmp/rag.dump` inside its container; copy that file out with `docker compose cp db:/tmp/rag.dump ./rag.dump`.
-2. Back up the documents and vectors named volumes while their writers are stopped. Include the auth hash file, caption cache and uploads. Encrypt backups and record checksums. Do not run `docker compose down -v`: it destroys the volumes.
+1. Stop web/API/workers before a consistent backup. Leave PostgreSQL running long enough to use `pg_dump -U rag -d rag -Fc -f /tmp/rag.dump` inside its container; copy that file out with `docker compose cp db:/tmp/rag.dump ./rag.dump`.
+2. Back up the documents named volume while its writers are stopped. Include the auth hash file, caption cache and uploads. Encrypt backups and record checksums. Do not run `docker compose down -v`: it destroys the volumes.
 3. Restore into a SEPARATE Compose project and fresh volumes. Use `pg_restore` for the metadata dump; restore matching vector/document snapshots. Verify ownership isolation, job states, download integrity and a known-answer query before marking the rehearsal passed.
 4. Tag tested API/frontend images by commit. Retain the previous image tags and compatible snapshots; rollback changes the image tags, with database restoration only when a migration requires it.
 

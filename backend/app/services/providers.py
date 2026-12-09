@@ -1,23 +1,57 @@
 """Provider adapters for text-and-image prompts and embedding models."""
 
-from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+import numpy as np
 from langchain_core.embeddings import Embeddings
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 
 from app.config import Settings
 
 
-class ChromaDefaultEmbeddings(Embeddings):
-    """Small local embedding adapter; avoids the PyTorch/Sentence Transformers stack."""
+class LocalMiniLMEmbeddings(Embeddings):
+    """Lightweight ONNX MiniLM-L6-v2 embedder without PyTorch or ChromaDB."""
+
+    _REPO_ID = "sentence-transformers/all-MiniLM-L6-v2"
 
     def __init__(self) -> None:
-        self._embedder = DefaultEmbeddingFunction()
+        self._session = None
+        self._tokenizer = None
+        self._input_names: set[str] = set()
+
+    def _load(self) -> None:
+        if self._session is not None:
+            return
+        from huggingface_hub import hf_hub_download
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        model_path = hf_hub_download(repo_id=self._REPO_ID, filename="onnx/model.onnx")
+        tokenizer_path = hf_hub_download(repo_id=self._REPO_ID, filename="tokenizer.json")
+        tokenizer = Tokenizer.from_file(tokenizer_path)
+        tokenizer.enable_truncation(max_length=256)
+        tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+        session = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
+        self._input_names = {inp.name for inp in session.get_inputs()}
+        self._tokenizer = tokenizer
+        self._session = session
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return [list(map(float, vector)) for vector in self._embedder(texts)]
+        if not texts:
+            return []
+        self._load()
+        encoded = self._tokenizer.encode_batch(texts)
+        input_ids = np.array([item.ids for item in encoded], dtype=np.int64)
+        attention_mask = np.array([item.attention_mask for item in encoded], dtype=np.int64)
+        inputs = {"input_ids": input_ids, "attention_mask": attention_mask}
+        if "token_type_ids" in self._input_names:
+            inputs["token_type_ids"] = np.zeros_like(input_ids, dtype=np.int64)
+        token_embeddings = self._session.run(None, inputs)[0]
+        mask = np.expand_dims(attention_mask, axis=-1).astype(np.float32)
+        pooled = (token_embeddings * mask).sum(axis=1) / np.clip(mask.sum(axis=1), a_min=1e-9, a_max=None)
+        norms = np.clip(np.linalg.norm(pooled, axis=1, keepdims=True), a_min=1e-12, a_max=None)
+        return (pooled / norms).astype(np.float32).tolist()
 
     def embed_query(self, text: str) -> list[float]:
-        return list(map(float, self._embedder([text])[0]))
+        return self.embed_documents([text])[0]
 
 
 def build_chat_model(settings: Settings):
@@ -47,8 +81,8 @@ def build_embeddings(settings: Settings):
             model=settings.gemini_embedding_model,
             google_api_key=settings.google_api_key,
         )
-    # Groq is an inference provider; Chroma ships a smaller local embedding fallback.
-    return ChromaDefaultEmbeddings()
+    # Groq is an inference provider; use local ONNX MiniLM embeddings as fallback.
+    return LocalMiniLMEmbeddings()
 
 
 def image_part(settings: Settings, data_uri: str) -> dict:

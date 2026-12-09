@@ -163,11 +163,12 @@ class SecurityTests(unittest.TestCase):
 
     def test_queued_pdf_to_cited_answer_with_real_vector_store(self):
         import pymupdf
-        import chromadb
-        from langchain_chroma import Chroma
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import StaticPool
         from langchain_core.embeddings import Embeddings
         from langchain_core.messages import AIMessage
         from app.services.rag import RAGService
+        from app.services.vector_store import SQLVectorStore
         from app.worker import process_job
         from app.db import owned
 
@@ -189,7 +190,8 @@ class SecurityTests(unittest.TestCase):
         rag = object.__new__(RAGService)
         rag.settings = get_settings()
         rag.chat = FixtureModel()
-        rag.store = Chroma(client=chromadb.EphemeralClient(), collection_name="test-" + ident, embedding_function=FixtureEmbedding())
+        test_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        rag.store = SQLVectorStore(collection_name="test-" + ident, embedding_function=FixtureEmbedding(), db_engine=test_engine)
         records = [{"id": ident + ":source1", "text": "Revenue was 100 million USD", "metadata": {"owner": owner, "document_id": ident, "source_id": "source1", "page_number": 1, "modality": "text", "image_path": "", "figure_label": ""}}]
         with patch("app.services.ingestion.ingest_pdf", return_value=(records, {"parse_ocr": 1})), patch("app.services.rag.get_rag", return_value=rag):
             process_job(owned(ident, owner))
@@ -203,6 +205,7 @@ class SecurityTests(unittest.TestCase):
         other_records = self.client.get("/usage", headers=self.auth("bob")).json()
         self.assertFalse(any(r["document_id"] == ident for r in other_records))
         rag.store.delete_collection()
+        test_engine.dispose()
 
 if __name__ == "__main__":
     unittest.main()

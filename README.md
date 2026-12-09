@@ -4,22 +4,22 @@
 
 > **Updated staging workflow:** authentication and a separate ingestion worker are now required. Follow [PRODUCTION.md](PRODUCTION.md) for current startup, Docker Compose, evaluation, quotas and release checks. Earlier synchronous-upload instructions below describe the original prototype.
 
-An MVP that indexes PDF narrative text, tables, and figures, then answers questions with page-level evidence. The backend uses Unstructured for parsing, ChromaDB for retrieval, and either Gemini or Groq for multimodal answers. The React UI supports PDF upload and evidence-backed chat.
+An MVP that indexes PDF narrative text, tables, and figures, then answers questions with page-level evidence. The backend uses Unstructured for parsing, a SQLAlchemy + NumPy vector store (`evidence_chunks` in SQLite/PostgreSQL) for retrieval, and either Gemini or Groq for multimodal answers. The React UI supports PDF upload and evidence-backed chat.
 
 ## Architecture
 
-`React UI -> FastAPI -> Unstructured extraction -> Gemini descriptions/embeddings -> ChromaDB -> Gemini multimodal answer`
+`React UI -> FastAPI -> Unstructured extraction -> Gemini/ONNX descriptions & embeddings -> SQLite/PostgreSQL vector store -> Gemini/Groq multimodal answer`
 
-Each indexed record has a `modality` (`text`, `table`, or `image`) and the original page number. Image records contain a Gemini-generated description and, for final answer generation, the extracted image itself is attached when available.
+Each indexed record has a `modality` (`text`, `table`, or `image`) and the original page number. Image records contain a model-generated description and, for final answer generation, the extracted image itself is attached when available.
 
 ## Choose an AI provider
 
 Set `AI_PROVIDER` in `backend/.env`.
 
 - `gemini`: set `GOOGLE_API_KEY`; Gemini provides both embeddings and multimodal answers.
-- `groq`: set `GROQ_API_KEY`; Groq's `qwen/qwen3.8-27b` handles chart/image understanding and answers, while ChromaDB's small built-in local embedding model creates retrieval vectors. The first Groq-mode run downloads that compact model.
+- `groq`: set `GROQ_API_KEY`; Groq's `qwen/qwen3.8-27b` handles chart/image understanding and answers, while a local ONNX `all-MiniLM-L6-v2` model creates retrieval vectors. The first Groq-mode run downloads that compact model.
 
-Provider-specific Chroma collections prevent incompatible vector dimensions from mixing. Upload documents again after switching providers.
+Provider-specific collections prevent incompatible vector dimensions from mixing. Upload documents again after switching providers.
 
 ## Run locally
 
@@ -53,4 +53,4 @@ Follow [PRODUCTION.md](PRODUCTION.md) for full staging and Docker Compose detail
 
 - High-resolution Unstructured parsing requires system dependencies such as Poppler and Tesseract; follow Unstructured's Windows installation guidance before processing scanned or complex PDFs.
 - Uploads are queued (`202 Accepted`) and processed asynchronously by `python -m app.worker`; without the worker running, documents remain in `queued` status.
-- Keep uploaded PDFs, `backend/.env`, `auth-tokens.json`, and the Chroma directory in private storage.
+- Keep uploaded PDFs, `backend/.env`, `auth-tokens.json`, and the database/vector store in private storage.
